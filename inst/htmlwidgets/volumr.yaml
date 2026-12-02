@@ -1,0 +1,5 @@
+dependencies:
+  - name: volumr-widget
+    version: 1.0.0
+    src: htmlwidgets/lib/volumr-widget-1.0.0
+    script: volumr-widget.js

@@ -1,0 +1,51 @@
+Package: volumr
+Type: Package
+Title: Interactive Volume Rendering of Gridded Three-Dimensional Fields
+Version: 0.1.0
+Authors@R: c(
+  person("Pablo", "Almaraz", , "pablo.almaraz@csic.es", role = c("aut", "cre"),
+         comment = c(ORCID = "0000-0003-1416-2695")),
+  person("Manuel", "Fernandez-Barba", , "manuel.fernandez@csic.es", role = "aut",
+         comment = c(ORCID = "0000-0001-8953-2481")),
+  person("DataLab ICMAN", role = "aut",
+         comment = c(URL = "https://datalab-icman.github.io/")))
+Description: Turns a gridded three-dimensional field into a volume that a
+  browser renders on the GPU by ray marching a pair of 8-bit textures, under
+  the emission and absorption model of Max (1995) <doi:10.1109/2945.468400>. The field
+  is resampled onto a uniform vertical grid, carried into 8 bits through a
+  monotone transfer whose error is reported against the source, and written as
+  one image per level with a manifest that records the grid, the transfer and a
+  SHA-256 of every input and every output. The payload is served from a
+  directory or carried inside a single HTML file that opens with no server. An
+  'htmlwidget' exposes the renderer to 'shiny' and to R Markdown, and
+  shinyVolumr() puts the whole workflow in a 'shinydashboard' application that
+  also accepts a field uploaded by the reader. Marine heatwave cumulative
+  intensity in the Mediterranean over the 0 to 250 m layer ships as the case
+  study.
+License: GPL (>= 3)
+URL: https://github.com/datalab-icman/volumr
+BugReports: https://github.com/datalab-icman/volumr/issues
+Encoding: UTF-8
+Language: en-GB
+Depends: R (>= 4.1)
+Imports: base64enc, digest, ggplot2, grDevices, htmltools, htmlwidgets,
+        jsonlite, Rcpp, stats, tools, utils
+LinkingTo: Rcpp
+Suggests: cmocean, knitr, ncdf4, png, rmarkdown, sf, shiny,
+        shinydashboard, testthat (>= 3.0.0)
+SystemRequirements: zlib
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.1
+LazyData: true
+LazyDataCompression: xz
+NeedsCompilation: yes
+Packaged: 2026-11-11 18:59:00 UTC; pablo
+Author: Pablo Almaraz [aut, cre] (ORCID:
+    <https://orcid.org/0000-0003-1416-2695>),
+  Manuel Fernandez-Barba [aut] (ORCID:
+    <https://orcid.org/0000-0001-8953-2481>),
+  DataLab ICMAN [aut] (URL: https://datalab-icman.github.io/)
+Maintainer: Pablo Almaraz <pablo.almaraz@csic.es>
+Repository: CRAN
+Date/Publication: 2026-12-02 13:10:02 UTC

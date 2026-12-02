@@ -1,0 +1,1456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mediterranean MHW cumulative intensity, 0 to 250 m</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #30363d;
+    --text: #e6edf3; --dim: #8b949e; --accent: #58a6ff;
+    --field: #0d1117; --glow: #000;
+  }
+  /* The white background is the same layout on the light half of the same
+     palette. The canvas clear colour, the box lines and the land sheet are not
+     styled here, because the GPU draws them; they come from THEME below. */
+  :root[data-theme="light"] {
+    --bg: #ffffff; --panel: #f6f8fa; --line: #d0d7de;
+    --text: #1f2328; --dim: #57606a; --accent: #0969da;
+    --field: #ffffff; --glow: #fff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.45 system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  #app { display: flex; height: 100%; }
+  #stage { position: relative; flex: 1 1 auto; min-width: 0; }
+  #gl { display: block; width: 100%; height: 100%; cursor: grab; }
+  #gl.dragging { cursor: grabbing; }
+  #overlay { position: absolute; inset: 0; pointer-events: none; }
+  .tick { position: absolute; font-size: 11px; color: var(--dim);
+    transform: translate(-50%, -50%); white-space: nowrap; text-shadow: 0 0 4px var(--glow); }
+  #hud { position: absolute; left: 12px; top: 10px; font-size: 11px; color: var(--dim);
+    text-shadow: 0 0 4px var(--glow); }
+  #cbar { position: absolute; left: 12px; bottom: 12px; width: 260px; }
+  #cbarCanvas { width: 260px; height: 12px; display: block; border: 1px solid var(--line); }
+  #cbarLabels { display: flex; justify-content: space-between; font-size: 10px;
+    color: var(--dim); margin-top: 2px; }
+  #cbarTitle { font-size: 11px; color: var(--dim); margin-bottom: 3px; }
+  #panel { flex: 0 0 274px; background: var(--panel); border-left: 1px solid var(--line);
+    overflow-y: auto; padding: 14px 14px 24px; }
+  h1 { font-size: 13px; margin: 0 0 2px; font-weight: 600; }
+  .sub { font-size: 11px; color: var(--dim); margin: 0 0 14px; }
+  fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 12px; padding: 8px 10px 10px; }
+  legend { font-size: 11px; color: var(--dim); padding: 0 4px; }
+  label { display: block; font-size: 11px; color: var(--dim); margin: 8px 0 2px; }
+  label span { float: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  select, button { width: 100%; background: var(--field); color: var(--text);
+    border: 1px solid var(--line); border-radius: 5px; padding: 5px 7px; font: inherit; }
+  button { cursor: pointer; margin-top: 8px; }
+  button:hover { border-color: var(--accent); }
+  .row { display: flex; gap: 8px; }
+  .chk { display: flex; align-items: center; gap: 6px; margin-top: 8px;
+    font-size: 11px; color: var(--dim); }
+  .chk input { accent-color: var(--accent); }
+  #status { position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; background: var(--bg); font-size: 13px; color: var(--dim); }
+  code { color: var(--accent); font-size: 11px; }
+  #probe { position: absolute; pointer-events: none; display: none;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
+    padding: 5px 7px; font-size: 11px; color: var(--text); z-index: 5;
+    box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+  #probe table { border-collapse: collapse; }
+  #probe td { padding: 1px 4px 1px 0; white-space: nowrap; }
+  #probe td.k { color: var(--dim); }
+  #probe td.v { text-align: right; font-variant-numeric: tabular-nums; }
+  body.nopanel #panel { display: none; }
+  input[type=range]:disabled { opacity: 0.35; }
+  label.off, .chk.off { opacity: 0.45; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="gl"></canvas>
+    <div id="overlay"></div>
+    <div id="hud"></div>
+    <div id="probe"></div>
+    <div id="cbar">
+      <div id="cbarTitle"></div>
+      <canvas id="cbarCanvas" width="260" height="12"></canvas>
+      <div id="cbarLabels"><span></span><span></span><span></span></div>
+    </div>
+    <div id="status">Loading volume…</div>
+  </div>
+  <div id="panel">
+    <h1 id="title">Volume</h1>
+    <p class="sub" id="sub">Drag to rotate, wheel to zoom, shift-drag to pan.</p>
+
+    <fieldset><legend>Colour</legend>
+      <label>Colormap</label>
+      <select id="cmap"></select>
+      <label>Lower limit <span id="vminOut"></span></label>
+      <input type="range" id="vmin" min="4" max="120" step="1">
+      <label>Upper limit <span id="vmaxOut"></span></label>
+      <input type="range" id="vmax" min="10" max="580" step="1">
+      <label>Gamma <span id="gammaOut"></span></label>
+      <input type="range" id="gamma" min="0.3" max="3" step="0.05">
+      <div class="chk"><input type="checkbox" id="light"><span>White background</span></div>
+    </fieldset>
+
+    <fieldset><legend>Density</legend>
+      <label>Opacity across the depth range <span id="odOut"></span></label>
+      <input type="range" id="od" min="0.05" max="12" step="0.05">
+      <label>Opacity follows intensity <span id="owOut"></span></label>
+      <input type="range" id="ow" min="0" max="1" step="0.01">
+    </fieldset>
+
+    <fieldset><legend>Depth slab</legend>
+      <div class="chk"><input type="checkbox" id="slab">
+        <span>Slide a slab of fixed thickness</span></div>
+      <label>Thickness <span id="slabTOut"></span></label>
+      <input type="range" id="slabT" min="2.5" max="250" step="2.5">
+      <label>Depth of the slab <span id="slabZOut"></span></label>
+      <input type="range" id="slabZ" min="0" max="250" step="2.5">
+      <div class="chk"><input type="checkbox" id="slabNorm" checked>
+        <span>Hold the opacity of the slab</span></div>
+      <button id="sweep">Sweep through the depth</button>
+      <button id="topSlab">Map view from above</button>
+    </fieldset>
+
+    <fieldset><legend>Geometry</legend>
+      <label>Vertical exaggeration <span id="zexOut"></span></label>
+      <input type="range" id="zex" min="0.3" max="6" step="0.05">
+      <label>Depth range, top <span id="d0Out"></span></label>
+      <input type="range" id="d0" min="0" max="250" step="2.5">
+      <label>Depth range, bottom <span id="d1Out"></span></label>
+      <input type="range" id="d1" min="0" max="250" step="2.5">
+      <label>Longitude clip, west <span id="x0Out"></span></label>
+      <input type="range" id="x0" min="0" max="1" step="0.002">
+      <label>Longitude clip, east <span id="x1Out"></span></label>
+      <input type="range" id="x1" min="0" max="1" step="0.002">
+      <label>Latitude clip, south <span id="y0Out"></span></label>
+      <input type="range" id="y0" min="0" max="1" step="0.002">
+      <label>Latitude clip, north <span id="y1Out"></span></label>
+      <input type="range" id="y1" min="0" max="1" step="0.002">
+      <div class="chk"><input type="checkbox" id="land" checked><span>Show land</span></div>
+      <div class="chk"><input type="checkbox" id="box" checked><span>Show box and ticks</span></div>
+      <div class="chk"><input type="checkbox" id="ortho">
+        <span>Orthographic, no perspective</span></div>
+    </fieldset>
+
+    <fieldset><legend>Quality</legend>
+      <label>Steps per ray, still <span id="stepsOut"></span></label>
+      <input type="range" id="steps" min="64" max="768" step="16">
+      <div class="chk"><input type="checkbox" id="adaptive" checked>
+        <span>Drop resolution while moving</span></div>
+      <button id="spin">Rotate the view</button>
+      <button id="paper">Oblique view</button>
+      <button id="top">Map view from above</button>
+      <button id="shot">Save a PNG</button>
+      <button id="reset">Reset the view</button>
+    </fieldset>
+    <p class="sub" id="prov"></p>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------- matrices
+const M4 = {
+  mul(a, b) { const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0;
+      for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; }
+    return o; },
+  perspective(fovy, aspect, near, far) { const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+    return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1,
+                             0, 0, 2 * far * near * nf, 0]); },
+  ortho(hw, hh, near, far) { const nf = 1 / (near - far);
+    return new Float32Array([1 / hw, 0, 0, 0, 0, 1 / hh, 0, 0, 0, 0, 2 * nf, 0,
+                             0, 0, (far + near) * nf, 1]); },
+  lookAt(eye, at, up) {
+    const z = norm(sub(eye, at)), x = norm(cross(up, z)), y = cross(z, x);
+    return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
+      -dot(x, eye), -dot(y, eye), -dot(z, eye), 1]); },
+  invert(m) { const o = new Float32Array(16), a = m;
+    const b00 = a[0]*a[5]-a[1]*a[4], b01 = a[0]*a[6]-a[2]*a[4], b02 = a[0]*a[7]-a[3]*a[4],
+          b03 = a[1]*a[6]-a[2]*a[5], b04 = a[1]*a[7]-a[3]*a[5], b05 = a[2]*a[7]-a[3]*a[6],
+          b06 = a[8]*a[13]-a[9]*a[12], b07 = a[8]*a[14]-a[10]*a[12], b08 = a[8]*a[15]-a[11]*a[12],
+          b09 = a[9]*a[14]-a[10]*a[13], b10 = a[9]*a[15]-a[11]*a[13], b11 = a[10]*a[15]-a[11]*a[14];
+    let d = b00*b11-b01*b10+b02*b09+b03*b08-b04*b07+b05*b06; if (!d) return o; d = 1/d;
+    o[0]=(a[5]*b11-a[6]*b10+a[7]*b09)*d;  o[1]=(a[2]*b10-a[1]*b11-a[3]*b09)*d;
+    o[2]=(a[13]*b05-a[14]*b04+a[15]*b03)*d; o[3]=(a[10]*b04-a[9]*b05-a[11]*b03)*d;
+    o[4]=(a[6]*b08-a[4]*b11-a[7]*b07)*d;  o[5]=(a[0]*b11-a[2]*b08+a[3]*b07)*d;
+    o[6]=(a[14]*b02-a[12]*b05-a[15]*b01)*d; o[7]=(a[8]*b05-a[10]*b02+a[11]*b01)*d;
+    o[8]=(a[4]*b10-a[5]*b08+a[7]*b06)*d;  o[9]=(a[1]*b08-a[0]*b10-a[3]*b06)*d;
+    o[10]=(a[12]*b04-a[13]*b02+a[15]*b00)*d; o[11]=(a[9]*b02-a[8]*b04-a[11]*b00)*d;
+    o[12]=(a[5]*b07-a[4]*b09-a[6]*b06)*d; o[13]=(a[0]*b09-a[1]*b07+a[2]*b06)*d;
+    o[14]=(a[13]*b01-a[12]*b03-a[14]*b00)*d; o[15]=(a[8]*b03-a[9]*b01+a[10]*b00)*d;
+    return o; },
+};
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const add = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+const dot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const norm = a => { const l = Math.hypot(...a) || 1; return [a[0]/l, a[1]/l, a[2]/l]; };
+const scale = (a, s) => [a[0]*s, a[1]*s, a[2]*s];
+
+// ---------------------------------------------------------------- shaders
+const VERT = `#version 300 es
+in vec2 aPos;
+out vec2 vNdc;
+void main() { vNdc = aPos; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+const FRAG = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+precision highp sampler2D;
+
+in vec2 vNdc;
+out vec4 fragColor;
+
+uniform mat4 uInvViewProj;
+uniform vec3 uEye, uBoxMin, uBoxMax;
+uniform sampler3D uVal, uMask;
+uniform sampler3D uOcc;
+uniform sampler2D uLand, uCmap;
+uniform vec3 uTexA, uTexB;          // texcoord = A * frac + B, the texel-centre fit
+uniform float uSteps, uSigma, uWeight, uVmin, uVmax, uGamma;
+uniform float uCmapRow, uTLo, uTHi, uCodes;
+uniform vec2 uDepthClip;            // the open window, as fractions of the box height
+uniform vec2 uZMap;                 // box depth fraction to column fraction, offset and scale
+uniform vec4 uXYClip;
+uniform float uShowLand, uCoarseStep, uOrtho, uSqrt;
+uniform vec3 uLandColor;
+
+// Slab intersection of a ray with the axis-aligned box.
+bool hitBox(vec3 ro, vec3 rd, out float t0, out float t1) {
+  vec3 inv = 1.0 / rd;
+  vec3 a = (uBoxMin - ro) * inv, b = (uBoxMax - ro) * inv;
+  vec3 lo = min(a, b), hi = max(a, b);
+  t0 = max(max(lo.x, lo.y), max(lo.z, 0.0));
+  t1 = min(min(hi.x, hi.y), hi.z);
+  return t1 > t0;
+}
+
+// World z points up; the third fraction is depth, so it runs the other way.
+vec3 fracOf(vec3 p) {
+  vec3 f = (p - uBoxMin) / (uBoxMax - uBoxMin);
+  return vec3(f.x, f.y, 1.0 - f.z);
+}
+
+void main() {
+  // Ray through this pixel, from the inverse of the view-projection.
+  vec4 pn = uInvViewProj * vec4(vNdc, -1.0, 1.0);
+  vec4 pf = uInvViewProj * vec4(vNdc,  1.0, 1.0);
+  vec3 ro = uOrtho > 0.5 ? pn.xyz / pn.w : uEye;
+  vec3 rd = normalize(pf.xyz / pf.w - pn.xyz / pn.w);
+
+  float t0, t1;
+  if (!hitBox(ro, rd, t0, t1)) { fragColor = vec4(0.0); return; }
+
+  // Opaque land sheet at zero depth, which is the top face of the box.
+  bool land = false;
+  if (uShowLand > 0.5 && abs(rd.z) > 1e-6) {
+    float tt = (uBoxMax.z - ro.z) / rd.z;
+    if (tt >= t0 - 1e-5 && tt <= t1 + 1e-5) {
+      vec3 f = fracOf(ro + rd * tt);
+      if (texture(uLand, uTexA.xy * f.xy + uTexB.xy).r > 0.5 &&
+          f.x >= uXYClip.x && f.x <= uXYClip.y && f.y >= uXYClip.z && f.y <= uXYClip.w) {
+        t1 = max(t0, tt); land = true;
+      }
+    }
+  }
+
+  // The depth window is a slab in world z. Clamping the ray to it, instead of
+  // rejecting each sample inside it, lets the step follow the thickness of the
+  // window, so a 12 m slab is sampled as finely as the whole 250 m column and no
+  // step is spent on the part of the box the window discards. At the full window
+  // both the interval and the step are the ones the unclamped path produces.
+  float H = uBoxMax.z - uBoxMin.z;
+  float zHi = uBoxMax.z - uDepthClip.x * H;
+  float zLo = uBoxMax.z - uDepthClip.y * H;
+  if (abs(rd.z) > 1e-9) {
+    float ta = (zHi - ro.z) / rd.z, tb = (zLo - ro.z) / rd.z;
+    t0 = max(t0, min(ta, tb));
+    t1 = min(t1, max(ta, tb));
+  } else if (ro.z > zHi || ro.z < zLo) {
+    t1 = t0;
+  }
+
+  float span = clamp(uDepthClip.y - uDepthClip.x, 0.004, 1.0);
+  float dt = H * span / uSteps * 1.7;                  // step in world units
+  dt = max(dt, (t1 - t0) / 3900.0);                    // the loop caps at 4096
+  vec3 acc = vec3(0.0);
+  float alpha = 0.0;
+  float t = t0 + dt * fract(sin(dot(vNdc, vec2(12.9898, 78.233))) * 43758.5453);
+
+  for (int i = 0; i < 4096; i++) {
+    if (t > t1 || alpha > 0.995) break;
+    vec3 f = fracOf(ro + rd * t);
+    if (f.z < uDepthClip.x || f.z > uDepthClip.y ||
+        f.x < uXYClip.x || f.x > uXYClip.y || f.y < uXYClip.z || f.y > uXYClip.w) {
+      t += dt; continue;
+    }
+    // The box spans the depth range and not always the whole column, so the depth
+    // fraction of the box is carried to the fraction of the column the texture holds.
+    vec3 tc = uTexA * vec3(f.xy, uZMap.x + uZMap.y * f.z) + uTexB;
+    if (texture(uOcc, tc).r < 0.5) { t += max(dt, uCoarseStep); continue; }
+    float m = texture(uMask, tc).r;
+    if (m < 0.35) { t += dt; continue; }
+    float code = texture(uVal, tc).r / max(m, 1e-3) * 255.0;
+    float s = mix(uTLo, uTHi, (code - 1.0) / (uCodes - 1.0));
+    float value = uSqrt > 0.5 ? s * s : s;
+    float n = clamp((value - uVmin) / max(uVmax - uVmin, 1e-6), 0.0, 1.0);
+    float ng = pow(n, uGamma);
+    vec3 col = texture(uCmap, vec2(ng, uCmapRow)).rgb;
+    float a = 1.0 - exp(-uSigma * mix(1.0, ng, uWeight) * dt);
+    acc += (1.0 - alpha) * a * col;
+    alpha += (1.0 - alpha) * a;
+    t += dt;
+  }
+  if (land) { acc += (1.0 - alpha) * uLandColor; alpha = 1.0; }
+  fragColor = vec4(acc, alpha);
+}`;
+
+const LINE_VERT = `#version 300 es
+in vec3 aPos;
+uniform mat4 uViewProj;
+void main() { gl_Position = uViewProj * vec4(aPos, 1.0); }`;
+const LINE_FRAG = `#version 300 es
+precision mediump float;
+out vec4 fragColor;
+uniform vec4 uColor;
+void main() { fragColor = uColor; }`;
+
+// ---------------------------------------------------------------- gl setup
+const cv = document.getElementById('gl');
+const gl = cv.getContext('webgl2', { antialias: false, alpha: false,
+                                     preserveDrawingBuffer: true });
+const statusEl = document.getElementById('status');
+if (!gl) {
+  statusEl.innerHTML = 'This page needs WebGL2, which this browser does not provide.';
+  throw new Error('no webgl2');
+}
+
+function compile(vsrc, fsrc) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vsrc], [gl.FRAGMENT_SHADER, fsrc]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+      throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+const progVol = compile(VERT, FRAG);
+const progLine = compile(LINE_VERT, LINE_FRAG);
+const U = {};
+for (const n of ['uInvViewProj','uEye','uBoxMin','uBoxMax','uVal','uMask','uOcc','uLand',
+                 'uCmap','uTexA','uTexB','uSteps','uSigma','uWeight','uVmin','uVmax',
+                 'uGamma','uCmapRow','uTLo','uTHi','uCodes','uDepthClip','uXYClip',
+                 'uShowLand','uCoarseStep','uOrtho','uLandColor','uSqrt','uZMap'])
+  U[n] = gl.getUniformLocation(progVol, n);
+const UL = { vp: gl.getUniformLocation(progLine, 'uViewProj'),
+             col: gl.getUniformLocation(progLine, 'uColor') };
+
+const quadVao = gl.createVertexArray();
+gl.bindVertexArray(quadVao);
+const quadBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+gl.bindAttribLocation(progVol, 0, 'aPos');
+
+const lineVao = gl.createVertexArray();
+gl.bindVertexArray(lineVao);
+const lineBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+gl.bindVertexArray(null);
+
+// ---------------------------------------------------------------- state
+const S = {
+  man: null, nx: 0, ny: 0, nz: 0,
+  box: { min: [0,0,0], max: [1,0.8,0.6] },
+  zex: 1, dist: 2.6, azim: -55, elev: 22, target: null, pan: [0, 0],
+  vmin: 15, vmax: 60, gamma: 1, od: 12, ow: 0, cmapRow: 0,
+  steps: 320, stepsMoving: 96, adaptive: true, showLand: true, showBox: true,
+  d0: 0, d1: 250, x0: 0, x1: 1, y0: 0, y1: 1,
+  light: false, ortho: false, slab: false, slabT: 25, slabZ: 0, slabNorm: true,
+  spin: false, sweep: false,
+  moving: false, dirty: true, lastFrame: 0, lastTs: 0, fps: 0, quality: 1,
+};
+
+let ZMAX = 250;                   // the deepest level, read from the manifest
+const FOVY = 28 * Math.PI / 180;
+const SPIN_DEG_PER_S = 18;        // one turn in 20 seconds
+const SWEEP_SECONDS = 10;         // the slab crosses its range in this time
+
+// The two backgrounds. Everything else follows the CSS variables; these three are
+// drawn by the GPU, which never sees the stylesheet.
+const THEME = {
+  dark:  { clear: [0.051, 0.067, 0.09], line: [0.55, 0.60, 0.66, 0.55],
+           land: [0.220, 0.235, 0.255] },
+  light: { clear: [1.0, 1.0, 1.0],      line: [0.16, 0.20, 0.26, 0.75],
+           land: [0.720, 0.735, 0.750] },
+};
+const theme = () => S.light ? THEME.light : THEME.dark;
+
+// The box is drawn in the proportions the data has, not in a fixed shape. For a
+// geographic grid a degree of longitude is shorter than a degree of latitude by
+// the cosine of the latitude, which is the equirectangular projection at the
+// standard parallel of the domain's own middle; without that factor the
+// Mediterranean is drawn 1.7 times too narrow. The vertical axis of a geographic
+// field cannot be to scale, since 250 m against 3700 km is one part in fifteen
+// thousand, so it keeps a fixed proportion to the latitude axis and the panel
+// reports the exaggeration that implies. A field whose three axes carry the same
+// units is drawn to scale in all three.
+let ASPECT = [1.0, 0.8, 0.6];
+let EXAG = 1;                     // vertical exaggeration at zex = 1
+let TRUE_SCALE = false;           // all three axes in one unit
+
+function computeAspect(man) {
+  const dx = man.lon1 - man.lon0, dy = man.lat1 - man.lat0;
+  const dz = man.depths[man.nz - 1] - man.depths[0];
+  if (man.geographic === false) {
+    const s = Math.max(dx, dy, dz) || 1;
+    ASPECT = [dx / s || 1e-3, dy / s || 1e-3, dz / s || 1e-3];
+    EXAG = 1; TRUE_SCALE = true;
+    return;
+  }
+  const kx = Math.cos((man.lat0 + man.lat1) / 2 * Math.PI / 180);
+  const wx = dx * kx * 111.320, wy = dy * 110.574;          // kilometres
+  const s = Math.max(wx, wy) || 1;
+  const ax = wx / s || 1e-3, ay = wy / s || 1e-3, az = 0.75 * ay;
+  ASPECT = [ax, ay, az];
+  EXAG = dz > 0 ? (wx / ax) / ((dz / 1000) / az) : 1;
+  TRUE_SCALE = false;
+}
+
+// A slider carries the range of the data it controls, not a range fixed in the
+// markup, and the readouts follow the step it is given.
+function setRange(id, min, max, step) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.min = min; el.max = max;
+  if (step > 0) el.step = step;
+}
+
+// The box spans the depth range, so the exaggeration it implies grows as the
+// range narrows: EXAG is quoted for the whole column.
+function exagNow() {
+  if (!S.man) return EXAG;
+  const f = frameWindow(), full = ZMAX - S.man.depths[0];
+  return EXAG * (full > 0 ? full / Math.max(f[1] - f[0], 1e-9) : 1);
+}
+
+function boxDims() {
+  return [ASPECT[0], ASPECT[1], ASPECT[2] * S.zex];
+}
+function updateBox() {
+  const d = boxDims();
+  S.box.min = [-d[0] / 2, -d[1] / 2, -d[2] / 2];
+  S.box.max = [ d[0] / 2,  d[1] / 2,  d[2] / 2];
+}
+
+function eyePos() {
+  const re = S.elev * Math.PI / 180, ra = S.azim * Math.PI / 180;
+  return [ S.dist * Math.cos(re) * Math.cos(ra),
+           S.dist * Math.cos(re) * Math.sin(ra),
+           S.dist * Math.sin(re) ];
+}
+
+function matrices() {
+  const aspect = cv.width / cv.height;
+  const half = S.dist * Math.tan(FOVY / 2);
+  // Under the orthographic projection the near and far planes are held well clear
+  // of the box, because the distance now sets the scale and not the framing.
+  const proj = S.ortho
+    ? M4.ortho(half * aspect, half, S.dist - 20, S.dist + 20)
+    : M4.perspective(FOVY, aspect, 0.02, 40);
+  const eye = eyePos();
+  const at = [S.pan[0], S.pan[1], 0];
+  // Straight down, the usual up vector lies along the view and the basis collapses.
+  // Within half a degree of vertical it becomes the horizontal direction that the
+  // same camera still carries to the top of the screen, which the two bases share
+  // exactly in the limit, so the roll does not jump as the view passes through.
+  const ra = S.azim * Math.PI / 180, s = S.elev < 0 ? -1 : 1;
+  const up = Math.abs(S.elev) > 89.5
+    ? [-s * Math.cos(ra), -s * Math.sin(ra), 0]
+    : [0, 0, 1];
+  const view = M4.lookAt(add(eye, at), at, up);
+  const vp = M4.mul(proj, view);
+  return { vp, inv: M4.invert(vp), eye: add(eye, at) };
+}
+
+// The distance the oblique view opens at. The constant is the one the fixed box
+// used before the proportions came from the data, expressed as a multiple of the
+// radius of the box, so a domain of any shape opens framed the same way.
+const DIST_PER_RADIUS = 2.6 / (0.5 * Math.sqrt(1 + 0.64 + 0.36));
+function defaultDist() {
+  const d = boxDims();
+  return DIST_PER_RADIUS * 0.5 * Math.hypot(d[0], d[1], d[2]);
+}
+
+// The distance at which an orthographic view from above holds the whole map,
+// whichever way round the window is. The margin leaves the strip the tick labels
+// need, and the small offset lifts the map clear of the colour bar.
+// The lift is a fraction of the height of the box and not a fixed distance, so a
+// domain of any proportions clears the colour bar by the same margin.
+const TOP_MARGIN = 0.86, TOP_LIFT_FRAC = -0.0375;
+function fitTopDown() {
+  const aspect = (cv.width / cv.height) || 1.4;
+  S.dist = Math.max(ASPECT[0] / 2 / aspect, ASPECT[1] / 2)
+           / TOP_MARGIN / Math.tan(FOVY / 2);
+}
+
+// ---------------------------------------------------------------- loading
+// A standalone build carries its data inline, so the page runs from a file with
+// no server; otherwise the files are fetched from the volume directory.
+const EMBED = (typeof window !== 'undefined' && window.__VOLUME_FILES__) || null;
+const EMBED_MANIFEST = (typeof window !== 'undefined' && window.__VOLUME_MANIFEST__) || null;
+
+// A handful of retries and a bounded number of connections; a browser opening
+// twenty-odd slices at once will otherwise trip over a modest static server.
+async function fetchRetry(url, tries = 4) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`${r.status} for ${url}`);
+      return r;
+    } catch (e) {
+      last = e;
+      await new Promise(res => setTimeout(res, 120 * (i + 1)));
+    }
+  }
+  throw last;
+}
+
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const i = next++;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i], i);
+    }
+  }));
+  return out;
+}
+
+async function imageData(url) {
+  const inline = EMBED ? EMBED[url.replace(/^volume\//, '')] : null;
+  let bmp;
+  if (inline) {
+    bmp = new Image();
+    bmp.src = inline;
+    await bmp.decode();
+  } else {
+    bmp = await createImageBitmap(await (await fetchRetry(url)).blob());
+  }
+  const c = new OffscreenCanvas(bmp.width, bmp.height);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0);
+  return ctx.getImageData(0, 0, bmp.width, bmp.height);
+}
+
+function tex3d(unit, data, nx, ny, nz, filter) {
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_3D, t);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, nx, ny, nz, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R])
+    gl.texParameteri(gl.TEXTURE_3D, p, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filter);
+  return t;
+}
+
+function tex2d(unit, data, nx, ny, fmt, filter) {
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  const internal = fmt === gl.RED ? gl.R8 : gl.RGB8;
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, nx, ny, 0, fmt, gl.UNSIGNED_BYTE, data);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+    gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  return t;
+}
+
+const OCC = 8;   // occupancy reduction in longitude and latitude
+
+async function load() {
+  const t0 = performance.now();
+  const man = EMBED_MANIFEST ||
+              await (await fetchRetry('volume/manifest.json')).json();
+  S.man = man;
+  const { nx, ny, nz } = man;
+  Object.assign(S, { nx, ny, nz });
+
+  const maxTex = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE);
+  if (Math.max(nx, ny, nz) > maxTex)
+    throw new Error(`this device caps 3D textures at ${maxTex}, the volume needs ${nx}`);
+
+  statusEl.textContent = `Loading ${nz} slices…`;
+  const imgs = await mapLimit(man.slices, 12, s => imageData('volume/' + s.file));
+  const val = new Uint8Array(nx * ny * nz);
+  const msk = new Uint8Array(nx * ny * nz);
+  for (let k = 0; k < nz; k++) {
+    const px = imgs[k].data, off = k * nx * ny;
+    for (let i = 0, n = nx * ny; i < n; i++) {
+      const c = px[i * 4];
+      val[off + i] = c;
+      msk[off + i] = c > 0 ? 255 : 0;
+    }
+  }
+
+  // Coarse occupancy, dilated by one cell so a fine sample never lands outside
+  // a cell marked full; rays cross the empty two thirds of the box quickly.
+  const ox = Math.ceil(nx / OCC), oy = Math.ceil(ny / OCC), oz = nz;
+  const raw = new Uint8Array(ox * oy * oz);
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    if (msk[k * nx * ny + j * nx + i])
+      raw[k * ox * oy + ((j / OCC) | 0) * ox + ((i / OCC) | 0)] = 255;
+  }
+  const occ = new Uint8Array(ox * oy * oz);
+  for (let k = 0; k < oz; k++) for (let j = 0; j < oy; j++) for (let i = 0; i < ox; i++) {
+    let any = 0;
+    for (let dk = -1; dk <= 1 && !any; dk++) for (let dj = -1; dj <= 1 && !any; dj++)
+      for (let di = -1; di <= 1 && !any; di++) {
+        const kk = k + dk, jj = j + dj, ii = i + di;
+        if (kk < 0 || kk >= oz || jj < 0 || jj >= oy || ii < 0 || ii >= ox) continue;
+        if (raw[kk * ox * oy + jj * ox + ii]) any = 255;
+      }
+    occ[k * ox * oy + j * ox + i] = any;
+  }
+
+  S.val = val; S.msk = msk;   // kept for the readout under the cursor
+  tex3d(0, val, nx, ny, nz, gl.LINEAR);
+  tex3d(1, msk, nx, ny, nz, gl.LINEAR);
+  tex3d(2, occ, ox, oy, oz, gl.NEAREST);
+
+  const li = await imageData('volume/' + man.land.file);
+  const land = new Uint8Array(nx * ny);
+  for (let i = 0; i < nx * ny; i++) land[i] = li.data[i * 4];
+  tex2d(3, land, nx, ny, gl.RED, gl.LINEAR);
+
+  const ci = await imageData('volume/' + man.colormap_file.file);
+  const cm = new Uint8Array(ci.width * ci.height * 3);
+  for (let i = 0; i < ci.width * ci.height; i++) {
+    cm[i * 3] = ci.data[i * 4]; cm[i * 3 + 1] = ci.data[i * 4 + 1];
+    cm[i * 3 + 2] = ci.data[i * 4 + 2];
+  }
+  tex2d(4, cm, ci.width, ci.height, gl.RGB, gl.LINEAR);
+  S.cmapRows = ci.height;
+
+  // The stated bounds are the outermost texel centres, so a fraction of 0 must
+  // land on the centre of texel 0 and a fraction of 1 on the centre of the last.
+  S.texA = [(nx - 1) / nx, (ny - 1) / ny, (nz - 1) / nz];
+  S.texB = [0.5 / nx, 0.5 / ny, 0.5 / nz];
+  S.coarseStep = Math.min(ASPECT[0] / ox, ASPECT[1] / oy);
+
+  S.vmin = man.display.vmin; S.vmax = man.display.vmax;
+  if (man.display.gamma !== undefined) S.gamma = man.display.gamma;
+  if (man.display.od !== undefined) S.od = man.display.od;
+  if (man.display.ow !== undefined) S.ow = man.display.ow;
+  computeAspect(man);
+  updateBox();
+  S.dist = defaultDist();
+  ZMAX = man.depths[nz - 1];
+  if (man.axes) AX = Object.assign({}, AX, man.axes);
+  if (man.depth_unit) ZUNIT = man.depth_unit;
+  GEO = man.geographic !== false;
+
+  // Every control that quotes a value or a depth takes its range from the data,
+  // so a field of any units and any depth span is reachable from the panel.
+  const lo = man.value_range[0], hi = man.value_range[1];
+  const pad = (hi - lo) * 0.02 || 1;
+  setRange('vmin', lo - pad, hi + pad, (hi - lo) / 500);
+  setRange('vmax', lo - pad, hi + pad, (hi - lo) / 500);
+  const dz = man.depths.length > 1 ? man.depths[1] - man.depths[0] : 1;
+  for (const id of ['d0', 'd1', 'slabZ']) setRange(id, man.depths[0], ZMAX, dz);
+  setRange('slabT', dz, ZMAX - man.depths[0], dz);
+  S.d0 = man.depths[0]; S.d1 = ZMAX; S.slabZ = man.depths[0];
+  S.slabT = Math.min(S.slabT, ZMAX - man.depths[0]);
+
+  const unit = man.unit ? ' (' + man.unit + ')' : '';
+  document.getElementById('cbarTitle').textContent = (man.label || 'Value') + unit;
+  document.getElementById('title').textContent = man.title || man.label || 'Volume';
+  document.title = man.title || man.label || 'Volume';
+  if (man.subtitle)
+    document.getElementById('sub').textContent = man.subtitle +
+      ' Drag to rotate, wheel to zoom, shift-drag to pan.';
+  document.getElementById('prov').innerHTML =
+    `Grid ${nx} × ${ny} × ${nz} at 1/${Math.round(1 / ((man.lon1 - man.lon0) / (nx - 1)))}°, ` +
+    `depths ${man.depths[0]} to ${man.depths[nz - 1]} m every ` +
+    `${(man.depths[1] - man.depths[0])} m. Built ${man.created.slice(0, 10)} from ` +
+    `<code>${man.source}</code>. Loaded in ` +
+    `${((performance.now() - t0) / 1000).toFixed(1)} s.`;
+  statusEl.style.display = 'none';
+}
+
+// ---------------------------------------------------------------- the readout
+// Hovering asks what the eye is looking at. For a volume that is not a surface,
+// so the answer is the place along the ray where the accumulated opacity first
+// passes a half, and failing that the sample that contributed most. The march
+// below repeats the one in the shader on the copy of the volume the loader
+// keeps, so the cell reported is the cell the picture is showing and not merely
+// the nearest cell to the cursor.
+const PICK_ALPHA = 0.5;
+const probe = document.getElementById('probe');
+
+function mul4(m, v) {
+  return [m[0]*v[0] + m[4]*v[1] + m[8]*v[2] + m[12]*v[3],
+          m[1]*v[0] + m[5]*v[1] + m[9]*v[2] + m[13]*v[3],
+          m[2]*v[0] + m[6]*v[1] + m[10]*v[2] + m[14]*v[3],
+          m[3]*v[0] + m[7]*v[1] + m[11]*v[2] + m[15]*v[3]];
+}
+
+// The same trilinear fetch the sampler does, on the same texel centres.
+function sampleVolume(f) {
+  const nx = S.nx, ny = S.ny, nz = S.nz;
+  const gx = f[0] * (nx - 1), gy = f[1] * (ny - 1), gz = f[2] * (nz - 1);
+  const i0 = Math.max(0, Math.min(nx - 2, Math.floor(gx)));
+  const j0 = Math.max(0, Math.min(ny - 2, Math.floor(gy)));
+  const k0 = Math.max(0, Math.min(nz - 2, Math.floor(gz)));
+  const tx = gx - i0, ty = gy - j0, tz = gz - k0;
+  let v = 0, m = 0;
+  for (let dk = 0; dk < 2; dk++) for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) {
+    const w = (di ? tx : 1 - tx) * (dj ? ty : 1 - ty) * (dk ? tz : 1 - tz);
+    if (w === 0) continue;
+    const idx = (k0 + dk) * nx * ny + (j0 + dj) * nx + (i0 + di);
+    v += w * S.val[idx];
+    m += w * S.msk[idx];
+  }
+  return [v, m / 255];
+}
+
+function decodeValue(v, m) {
+  const t = S.man.transfer;
+  const code = v / Math.max(m, 1e-3);
+  const sq = t.kind !== 'linear';
+  const lo = sq ? Math.sqrt(t.lo) : t.lo, hi = sq ? Math.sqrt(t.hi) : t.hi;
+  const s = lo + (code - 1) / (t.codes - 1) * (hi - lo);
+  return sq ? s * s : s;
+}
+
+function pick(px, py) {
+  if (!S.man || !S.val) return null;
+  const { inv, eye } = matrices();
+  const ndc = [2 * px / cv.clientWidth - 1, 1 - 2 * py / cv.clientHeight];
+  const un = z => { const q = mul4(inv, [ndc[0], ndc[1], z, 1]);
+                    return [q[0] / q[3], q[1] / q[3], q[2] / q[3]]; };
+  const pn = un(-1), pf = un(1);
+  const ro = S.ortho ? pn : eye;
+  const rd = norm(sub(pf, pn));
+  const a = S.box.min, b = S.box.max;
+  let t0 = 0, t1 = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const k = 1 / rd[i];
+    let lo = (a[i] - ro[i]) * k, hi = (b[i] - ro[i]) * k;
+    if (lo > hi) { const s = lo; lo = hi; hi = s; }
+    t0 = Math.max(t0, lo); t1 = Math.min(t1, hi);
+  }
+  if (!(t1 > t0)) return null;
+  const z0 = S.man.depths[0], zSpan = Math.max(ZMAX - z0, 1e-9);
+  const F = frameWindow(), fSpan = F[1] - F[0], W = depthWindow();
+  const zOff = (F[0] - z0) / zSpan, zScale = fSpan / zSpan;
+  const H = b[2] - a[2];
+  const zHi = b[2] - (W[0] - F[0]) / fSpan * H, zLo = b[2] - (W[1] - F[0]) / fSpan * H;
+  if (Math.abs(rd[2]) > 1e-9) {
+    const ta = (zHi - ro[2]) / rd[2], tb = (zLo - ro[2]) / rd[2];
+    t0 = Math.max(t0, Math.min(ta, tb));
+    t1 = Math.min(t1, Math.max(ta, tb));
+  }
+  if (!(t1 > t0)) return null;
+  const clip = Math.min(Math.max((W[1] - W[0]) / fSpan, 0.004), 1);
+  let dt = H * clip / S.steps * 1.7;
+  dt = Math.max(dt, (t1 - t0) / 3900);
+  const open = Math.max(W[1] - W[0], 1e-9) / fSpan;
+  const sigma = S.od / (ASPECT[2] * S.zex) * ((S.slab && S.slabNorm) ? 1 / open : 1);
+  let alpha = 0, crossed = null, best = null, bestW = -1;
+  for (let t = t0; t <= t1 && alpha < 0.995; t += dt) {
+    const p = [ro[0] + rd[0] * t, ro[1] + rd[1] * t, ro[2] + rd[2] * t];
+    const f = [(p[0] - a[0]) / (b[0] - a[0]), (p[1] - a[1]) / (b[1] - a[1]),
+               1 - (p[2] - a[2]) / (b[2] - a[2])];
+    if (f[0] < S.x0 || f[0] > S.x1 || f[1] < S.y0 || f[1] > S.y1) continue;
+    const sm = sampleVolume([f[0], f[1], zOff + zScale * f[2]]);
+    if (sm[1] < 0.35) continue;
+    const value = decodeValue(sm[0], sm[1]);
+    const n = Math.min(Math.max((value - S.vmin) / Math.max(S.vmax - S.vmin, 1e-6), 0), 1);
+    const ng = Math.pow(n, S.gamma);
+    const da = 1 - Math.exp(-sigma * ((1 - S.ow) + S.ow * ng) * dt);
+    const w = (1 - alpha) * da;
+    if (w > bestW) { bestW = w; best = { f: f.slice(), value: value }; }
+    alpha += w;
+    if (alpha >= PICK_ALPHA && !crossed) crossed = { f: f.slice(), value: value };
+  }
+  const hit = crossed || best;
+  if (!hit) return null;
+  const m = S.man;
+  return {
+    lon: m.lon0 + hit.f[0] * (m.lon1 - m.lon0),
+    lat: m.lat0 + hit.f[1] * (m.lat1 - m.lat0),
+    depth: F[0] + hit.f[2] * fSpan,
+    value: hit.value,
+    opacity: alpha,
+    surface: crossed !== null
+  };
+}
+
+function showProbe(px, py) {
+  const r = pick(px, py);
+  if (!r) { probe.style.display = 'none'; return; }
+  const m = S.man, unit = m.unit ? ' ' + m.unit : '';
+  const geo = m.geographic !== false;
+  const row = (k, v) => `<tr><td class="k">${k}</td><td class="v">${v}</td></tr>`;
+  probe.innerHTML = '<table>' +
+    row(AX.x, geo ? Math.abs(r.lon).toFixed(3) + '\u00b0' + (r.lon < 0 ? 'W' : 'E')
+                  : r.lon.toPrecision(5)) +
+    row(AX.y, geo ? Math.abs(r.lat).toFixed(3) + '\u00b0' + (r.lat < 0 ? 'S' : 'N')
+                  : r.lat.toPrecision(5)) +
+    row(AX.z, fz(r.depth) + (geo ? ' ' + ZUNIT : '')) +
+    row(m.label || 'Value', r.value.toPrecision(4) + unit) +
+    '</table>';
+  probe.style.display = 'block';
+  const w = probe.offsetWidth, hgt = probe.offsetHeight;
+  probe.style.left = Math.min(px + 14, cv.clientWidth - w - 4) + 'px';
+  probe.style.top = Math.min(py + 14, cv.clientHeight - hgt - 4) + 'px';
+}
+
+let probeAt = null, probeQueued = false;
+function queueProbe(px, py) {
+  probeAt = [px, py];
+  if (probeQueued) return;
+  probeQueued = true;
+  requestAnimationFrame(() => {
+    probeQueued = false;
+    if (probeAt) showProbe(probeAt[0], probeAt[1]);
+  });
+}
+
+// ---------------------------------------------------------------- interaction
+let drag = null;
+cv.addEventListener('pointerleave', () => { probeAt = null;
+                                            probe.style.display = 'none'; });
+cv.addEventListener('pointerdown', e => {
+  probe.style.display = 'none';
+  drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey };
+  cv.setPointerCapture(e.pointerId); cv.classList.add('dragging');
+  S.moving = true; S.dirty = true;
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag) {
+    const r = cv.getBoundingClientRect();
+    queueProbe(e.clientX - r.left, e.clientY - r.top);
+    return;
+  }
+  probe.style.display = 'none';
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) {
+    S.pan[0] -= dx * 0.0022 * S.dist;
+    S.pan[1] += dy * 0.0022 * S.dist;
+  } else {
+    S.azim -= dx * 0.35;
+    S.elev = Math.max(-90, Math.min(90, S.elev + dy * 0.3));
+  }
+  S.dirty = true;
+});
+for (const ev of ['pointerup', 'pointercancel'])
+  cv.addEventListener(ev, () => { drag = null; cv.classList.remove('dragging');
+                                  settle(); });
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  S.dist = Math.max(0.05, Math.min(12, S.dist * Math.exp(e.deltaY * 0.0012)));
+  S.moving = true; S.dirty = true; settle();
+}, { passive: false });
+
+let settleTimer = null;
+function settle() {
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => {
+    S.moving = false; S.dirty = true; hostPost('camera', cameraState());
+  }, 180);
+}
+
+// ---------------------------------------------------------------- controls
+// Every control registers here, so one routine writes the whole panel back from
+// the state; a control that another one constrains is then never left showing a
+// value the state no longer holds.
+const CTRL = {}, CHK = {};
+
+function show(id) {
+  const c = CTRL[id];
+  if (!c) return;
+  c.el.value = S[c.key];
+  if (c.out) c.out.textContent = c.fmt ? c.fmt(S[c.key]) : S[c.key];
+}
+
+function bind(id, key, fmt, after) {
+  const el = document.getElementById(id), out = document.getElementById(id + 'Out');
+  CTRL[id] = { el, out, key, fmt };
+  el.addEventListener('input', () => {
+    S[key] = parseFloat(el.value);
+    if (after) after();
+    show(id);
+    S.dirty = true;
+  });
+  show(id);
+  return el;
+}
+
+function bindChk(id, key, after) {
+  const el = document.getElementById(id);
+  CHK[id] = { el, key };
+  el.checked = !!S[key];
+  el.addEventListener('change', () => {
+    S[key] = el.checked;
+    if (after) after();
+    S.dirty = true;
+  });
+  return el;
+}
+
+const f1 = v => v.toFixed(1), f2 = v => v.toFixed(2), f0 = v => v.toFixed(0);
+// The depth sliders step by 2.5 m, so a whole number is not always the truth.
+const fz = v => Math.abs(v - Math.round(v)) < 0.05 ? v.toFixed(0) : v.toFixed(1);
+let ZUNIT = 'm';
+const fm = v => fz(v) + ' ' + ZUNIT;
+
+bind('vmin', 'vmin', f0, () => { if (S.vmin >= S.vmax) S.vmin = S.vmax - 1; drawCbar(); });
+bind('vmax', 'vmax', f0, () => { if (S.vmax <= S.vmin) S.vmax = S.vmin + 1; drawCbar(); });
+bind('gamma', 'gamma', f2, drawCbar);
+bind('od', 'od', f2);
+bind('ow', 'ow', f2);
+bind('zex', 'zex', v => TRUE_SCALE ? v.toFixed(2)
+       : `${v.toFixed(2)} (\u00d7${Math.round(exagNow() * v).toLocaleString('en')})`,
+     updateBox);
+// The depth range frames the box: the box, its depth ticks and the exaggeration
+// follow it, and the slab slides inside it.
+bind('d0', 'd0', fz, () => { if (S.d0 > S.d1) S.d0 = S.d1; afterRange(); });
+bind('d1', 'd1', fz, () => { if (S.d1 < S.d0) S.d1 = S.d0; afterRange(); });
+function afterRange() { show('zex'); show('slabZ'); show('slabT'); }
+bind('x0', 'x0', f2, () => { if (S.x0 > S.x1) S.x0 = S.x1; });
+bind('x1', 'x1', f2, () => { if (S.x1 < S.x0) S.x1 = S.x0; });
+bind('y0', 'y0', f2, () => { if (S.y0 > S.y1) S.y0 = S.y1; });
+bind('y1', 'y1', f2, () => { if (S.y1 < S.y0) S.y1 = S.y0; });
+bind('steps', 'steps', f0);
+bind('slabT', 'slabT', fm, applySlab);
+bind('slabZ', 'slabZ', () => `${fz(slabWindow()[0])} to ${fm(slabWindow()[1])}`,
+     applySlab);
+
+// The depth range the box spans. A range narrower than one level of the grid is
+// widened to one level, so the box never collapses.
+function frameWindow() {
+  const z0 = S.man ? S.man.depths[0] : 0;
+  const dz = S.man && S.man.depths.length > 1 ? S.man.depths[1] - S.man.depths[0] : 1;
+  const lo = Math.min(Math.max(Math.min(S.d0, S.d1), z0), ZMAX);
+  const hi = Math.min(Math.max(Math.max(S.d0, S.d1), z0), ZMAX);
+  if (hi - lo >= Math.min(dz, ZMAX - z0)) return [lo, hi];
+  const a = Math.max(z0, Math.min(lo, ZMAX - dz));
+  return [a, Math.min(ZMAX, a + dz)];
+}
+
+// The slab keeps its thickness wherever it is put, so the depth it is asked for
+// is the top of the window and the bottom of the depth range holds it back.
+function slabWindow() {
+  const F = frameWindow();
+  const t = Math.min(S.slabT, F[1] - F[0]);
+  const a = Math.min(Math.max(S.slabZ, F[0]), F[1] - t);
+  return [a, a + t];
+}
+
+// The window the ray composites: the slab when it is on, the depth range otherwise.
+function depthWindow() {
+  return S.slab ? slabWindow() : frameWindow();
+}
+
+function applySlab() {
+  for (const id of ['slabT', 'slabZ', 'slabNorm']) {
+    const c = CTRL[id] || CHK[id];
+    c.el.disabled = !S.slab;
+    (CTRL[id] ? c.el.previousElementSibling : c.el.parentElement)
+      .classList.toggle('off', !S.slab);
+  }
+  show('slabZ');
+}
+
+bindChk('land', 'showLand');
+bindChk('box', 'showBox');
+bindChk('adaptive', 'adaptive');
+bindChk('light', 'light', applyTheme);
+bindChk('ortho', 'ortho');
+bindChk('slab', 'slab', applySlab);
+bindChk('slabNorm', 'slabNorm');
+
+// The stylesheet carries the panel and the overlay; the three colours the GPU
+// draws are set from the same entry when the frame is drawn.
+function applyTheme() {
+  document.documentElement.dataset.theme = S.light ? 'light' : 'dark';
+  S.dirty = true;
+}
+
+// Two motions run off the clock in the frame loop: the slab walks from the
+// surface to the deepest position it can hold and starts again, and the camera
+// turns about the vertical axis. Each is a state key, so a link can start it,
+// and each is a button that reports which way it is set.
+const MOTION = {
+  sweep: { id: 'sweep', off: 'Sweep through the depth', on: 'Stop the sweep' },
+  spin:  { id: 'spin',  off: 'Rotate the view',         on: 'Stop the rotation' },
+};
+function setMotion(key, on) {
+  S[key] = on;
+  if (key === 'sweep' && on && !S.slab) {
+    S.slab = true; CHK.slab.el.checked = true; applySlab();
+  }
+  if (!S.spin && !S.sweep) S.moving = false;
+  showMotion();
+  S.dirty = true;
+}
+function showMotion() {
+  for (const key in MOTION) {
+    const m = MOTION[key], el = document.getElementById(m.id);
+    el.textContent = S[key] ? m.on : m.off;
+    el.classList.toggle('on', S[key]);
+  }
+}
+for (const key in MOTION)
+  document.getElementById(MOTION[key].id)
+          .addEventListener('click', () => setMotion(key, !S[key]));
+
+document.getElementById('cmap').addEventListener('change', e => {
+  S.cmapRow = parseInt(e.target.value, 10); drawCbar(); S.dirty = true; });
+document.getElementById('paper').addEventListener('click', () => {
+  setMotion('spin', false); setMotion('sweep', false);
+  Object.assign(S, { azim: -55, elev: 22, pan: [0, 0], zex: 1,
+                     ortho: false }, displayDefaults());
+  updateBox(); S.dist = defaultDist();
+  syncInputs(); updateBox(); drawCbar(); S.dirty = true;
+});
+// Straight down, north up and east to the right, on the orthographic projection
+// that gives a plan whose scale is the same everywhere in it. The vertical
+// exaggeration returns to one, where it has no effect on this view at all, and
+// the opacity stops following the intensity, so a cell of weak water reads as
+// weak colour and not as clear water.
+function topDown() {
+  setMotion('spin', false);
+  Object.assign(S, { azim: -90, elev: 90, pan: [0, TOP_LIFT_FRAC * ASPECT[1]],
+                     zex: 1, ortho: true }, displayDefaults());
+  fitTopDown();
+  syncInputs(); updateBox(); S.dirty = true;
+}
+for (const id of ['top', 'topSlab'])
+  document.getElementById(id).addEventListener('click', topDown);
+document.getElementById('reset').addEventListener('click', () => {
+  setMotion('spin', false); setMotion('sweep', false);
+  const m = S.man, z0 = m.depths[0];
+  Object.assign(S, { azim: -55, elev: 22, pan: [0, 0], zex: 1,
+                     d0: z0, d1: ZMAX, x0: 0, x1: 1, y0: 0, y1: 1,
+                     ortho: false, slab: false, slabZ: z0,
+                     slabT: Math.min(25, ZMAX - z0), slabNorm: true,
+                     spin: false, sweep: false }, displayDefaults());
+  syncInputs(); updateBox(); S.dist = defaultDist(); drawCbar(); S.dirty = true;
+});
+
+// The colour settings a payload declares, which the two preset buttons restore.
+function displayDefaults() {
+  const d = (S.man && S.man.display) || {};
+  return { vmin: d.vmin !== undefined ? d.vmin : S.vmin,
+           vmax: d.vmax !== undefined ? d.vmax : S.vmax,
+           gamma: d.gamma !== undefined ? d.gamma : 1,
+           od: d.od !== undefined ? d.od : 12,
+           ow: d.ow !== undefined ? d.ow : 0 };
+}
+document.getElementById('shot').addEventListener('click', () => {
+  S.dirty = true; render(true);
+  cv.toBlob(b => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = 'mhw_volume.png'; a.click();
+    URL.revokeObjectURL(a.href);
+  });
+});
+
+function syncInputs() {
+  for (const id in CTRL) show(id);
+  for (const id in CHK) CHK[id].el.checked = !!S[CHK[id].key];
+  applyTheme();
+  applySlab();
+  showMotion();
+}
+
+// ---------------------------------------------------------------- colorbar
+const cbc = document.getElementById('cbarCanvas');
+function drawCbar() {
+  if (!S.man) return;
+  const ctx = cbc.getContext('2d'), w = cbc.width, h = cbc.height;
+  const img = ctx.createImageData(w, h);
+  const row = S.cmapRow;
+  const cm = S.cmapData;
+  for (let x = 0; x < w; x++) {
+    const n = Math.pow(x / (w - 1), S.gamma) * 255;
+    const i0 = Math.min(255, Math.max(0, Math.round(n)));
+    const p = (row * 256 + i0) * 3;
+    for (let y = 0; y < h; y++) {
+      const o = (y * w + x) * 4;
+      img.data[o] = cm[p]; img.data[o+1] = cm[p+1]; img.data[o+2] = cm[p+2]; img.data[o+3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const lab = document.getElementById('cbarLabels').children;
+  lab[0].textContent = S.vmin.toFixed(0);
+  lab[1].textContent = ((S.vmin + S.vmax) / 2).toFixed(0);
+  lab[2].textContent = S.vmax.toFixed(0);
+}
+
+// ---------------------------------------------------------------- box and ticks
+function boxEdges() {
+  const a = S.box.min, b = S.box.max;
+  const c = [[a[0],a[1],a[2]],[b[0],a[1],a[2]],[b[0],b[1],a[2]],[a[0],b[1],a[2]],
+             [a[0],a[1],b[2]],[b[0],a[1],b[2]],[b[0],b[1],b[2]],[a[0],b[1],b[2]]];
+  const e = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  const v = [];
+  for (const [i, j] of e) v.push(...c[i], ...c[j]);
+  return new Float32Array(v);
+}
+
+// Axis names and tick formatting come from the manifest, so a field that is not
+// a slab of ocean is labelled as what it is.
+let AX = { x: 'Longitude', y: 'Latitude', z: 'Depth' };
+let GEO = true;
+
+// Between five and ten ticks on a 1, 2 or 5 times a power of ten step.
+function niceTicks(a, b) {
+  const span = Math.abs(b - a);
+  if (!(span > 0)) return [a];
+  const raw = span / 6;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 5, 10].find(s => s * mag >= raw) * mag;
+  const out = [];
+  for (let v = Math.ceil(Math.min(a, b) / step) * step; v <= Math.max(a, b) + 1e-9;
+       v += step)
+    out.push(Math.abs(v) < step / 1e6 ? 0 : +v.toFixed(10));
+  return out;
+}
+
+function axisLabel(v, which) {
+  if (!GEO) return String(v);
+  if (which === 'x') return Math.abs(v) + '\u00b0' + (v < 0 ? 'W' : 'E');
+  return Math.abs(v) + '\u00b0' + (v < 0 ? 'S' : 'N');
+}
+
+const overlay = document.getElementById('overlay');
+function project(p, vp) {
+  const w = vp[3]*p[0] + vp[7]*p[1] + vp[11]*p[2] + vp[15];
+  const x = (vp[0]*p[0] + vp[4]*p[1] + vp[8]*p[2] + vp[12]) / w;
+  const y = (vp[1]*p[0] + vp[5]*p[1] + vp[9]*p[2] + vp[13]) / w;
+  return [(x * 0.5 + 0.5) * cv.clientWidth, (1 - (y * 0.5 + 0.5)) * cv.clientHeight];
+}
+
+// f is (longitude fraction, latitude fraction, depth fraction); depth 0 is the top.
+function worldFromFrac(f) {
+  const a = S.box.min, b = S.box.max;
+  return [a[0] + f[0]*(b[0]-a[0]), a[1] + f[1]*(b[1]-a[1]), b[2] - f[2]*(b[2]-a[2])];
+}
+
+function updateTicks(vp) {
+  if (!S.man) return;
+  overlay.textContent = '';
+  if (!S.showBox) return;
+  const m = S.man;
+  const P = f => project(worldFromFrac(f), vp);
+  const centre = P([0.5, 0.5, 0.5]);
+
+  // Longitude and latitude ride the lower box edge nearest the viewer, and depth
+  // the vertical edge furthest to the left; both follow the camera as it turns.
+  const lonEdge = [0, 1].map(y => ({ y, s: P([0.5, y, 1])[1] }))
+                        .sort((a, b) => b.s - a.s)[0].y;
+  const latEdge = [0, 1].map(x => ({ x, s: P([x, 0.5, 1])[1] }))
+                        .sort((a, b) => b.s - a.s)[0].x;
+  const zCorner = [[0,0],[1,0],[0,1],[1,1]]
+    .map(c => ({ c, s: P([c[0], c[1], 0.5])[0] }))
+    .sort((a, b) => a.s - b.s)[0].c;
+
+  const items = [];
+  for (const v of niceTicks(m.lon0, m.lon1)) {
+    const f = (v - m.lon0) / (m.lon1 - m.lon0);
+    if (f >= -0.01 && f <= 1.01) items.push([[f, lonEdge, 1], axisLabel(v, 'x')]);
+  }
+  for (const v of niceTicks(m.lat0, m.lat1)) {
+    const f = (v - m.lat0) / (m.lat1 - m.lat0);
+    if (f >= -0.01 && f <= 1.01) items.push([[latEdge, f, 1], axisLabel(v, 'y')]);
+  }
+  // Seen from overhead the depth axis projects to a point, and its ticks would
+  // pile on one another; the map view states the depth in the corner instead.
+  const flat = Math.abs(S.elev) > 85;
+  // The depth ticks follow the range the box spans. Its two ends are labelled when
+  // no round value falls near them, and a tick near the middle of the edge gives
+  // way to the axis title.
+  const F = frameWindow();
+  if (!flat) {
+    const fr = v => (v - F[0]) / (F[1] - F[0]);
+    const zt = niceTicks(F[0], F[1]).filter(v => v >= F[0] - 1e-9 && v <= F[1] + 1e-9);
+    if (!zt.length || fr(zt[0]) > 0.08) zt.unshift(F[0]);
+    if (fr(zt[zt.length - 1]) < 0.92) zt.push(F[1]);
+    for (const v of zt)
+      if (Math.abs(fr(v) - 0.5) >= 0.07)
+        items.push([[zCorner[0], zCorner[1], fr(v)], fz(v)]);
+  }
+  items.push([[0.5, lonEdge, 1], AX.x, true]);
+  items.push([[latEdge, 0.5, 1], AX.y, true]);
+  if (!flat) items.push([[zCorner[0], zCorner[1], 0.5], AX.z, true]);
+
+  for (const [f, txt, isTitle] of items) {
+    const q = P(f);
+    // Step inward along the two coordinates the tick does not vary, and push the
+    // label the other way; that is the outward normal of this edge on screen.
+    const inward = f.slice();
+    if (f[2] === 1) {                       // a longitude or latitude tick
+      inward[0] += (f[0] === latEdge && f[0] !== 0.5) ? (latEdge ? -0.18 : 0.18) : 0;
+      inward[1] += (f[1] === lonEdge && f[1] !== 0.5) ? (lonEdge ? -0.18 : 0.18) : 0;
+      inward[2] -= 0.18;
+    } else {                                // a depth tick
+      inward[0] += zCorner[0] ? -0.18 : 0.18;
+      inward[1] += zCorner[1] ? -0.18 : 0.18;
+    }
+    const r = P(inward);
+    let dx = q[0] - r[0], dy = q[1] - r[1];
+    if (Math.hypot(dx, dy) < 1) { dx = q[0] - centre[0]; dy = q[1] - centre[1]; }
+    const l = Math.hypot(dx, dy) || 1;
+    const pad = isTitle ? 52 : 20;
+    const el = document.createElement('div');
+    el.className = 'tick';
+    el.textContent = txt;
+    if (isTitle) el.style.color = 'var(--text)';
+    const cw = cv.clientWidth, chh = cv.clientHeight;
+    el.style.left = Math.max(30, Math.min(cw - 30, q[0] + dx / l * pad)) + 'px';
+    el.style.top = Math.max(10, Math.min(chh - 10, q[1] + dy / l * pad)) + 'px';
+    overlay.appendChild(el);
+  }
+}
+
+// ---------------------------------------------------------------- render
+function resize() {
+  const q = (S.moving && S.adaptive) ? 0.5 : Math.min(devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.round(cv.clientWidth * q));
+  const h = Math.max(1, Math.round(cv.clientHeight * q));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  S.quality = q;
+}
+
+function render(force) {
+  if (!S.man) return;
+  if (!S.dirty && !force) return;
+  S.dirty = false;
+  resize();
+  const { vp, inv, eye } = matrices();
+  const th = theme();
+  gl.viewport(0, 0, cv.width, cv.height);
+  gl.clearColor(th.clear[0], th.clear[1], th.clear[2], 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+  gl.useProgram(progVol);
+  gl.bindVertexArray(quadVao);
+  gl.uniformMatrix4fv(U.uInvViewProj, false, inv);
+  gl.uniform3fv(U.uEye, eye);
+  gl.uniform3fv(U.uBoxMin, S.box.min);
+  gl.uniform3fv(U.uBoxMax, S.box.max);
+  gl.uniform1i(U.uVal, 0); gl.uniform1i(U.uMask, 1); gl.uniform1i(U.uOcc, 2);
+  gl.uniform1i(U.uLand, 3); gl.uniform1i(U.uCmap, 4);
+  gl.uniform3fv(U.uTexA, S.texA); gl.uniform3fv(U.uTexB, S.texB);
+  const steps = (S.moving && S.adaptive) ? S.stepsMoving : S.steps;
+  gl.uniform1f(U.uSteps, steps);
+  // Sigma is quoted as the optical depth across the depth range the box spans, so
+  // the density a viewer sets does not change when the box is stretched or
+  // rotated. Held for the slab, it is instead the optical depth across the slab,
+  // so a thin slab is as legible as the whole range and the two are comparable.
+  const F = frameWindow(), W = depthWindow(), fSpan = Math.max(F[1] - F[0], 1e-9);
+  const open = Math.max(W[1] - W[0], 1e-9) / fSpan;
+  gl.uniform1f(U.uSigma,
+               S.od / (ASPECT[2] * S.zex) * ((S.slab && S.slabNorm) ? 1 / open : 1));
+  gl.uniform1f(U.uWeight, S.ow);
+  gl.uniform1f(U.uVmin, S.vmin); gl.uniform1f(U.uVmax, S.vmax);
+  gl.uniform1f(U.uGamma, S.gamma);
+  gl.uniform1f(U.uCmapRow, (S.cmapRow + 0.5) / S.cmapRows);
+  const sq = S.man.transfer.kind !== 'linear';
+  gl.uniform1f(U.uSqrt, sq ? 1 : 0);
+  gl.uniform1f(U.uTLo, sq ? Math.sqrt(S.man.transfer.lo) : S.man.transfer.lo);
+  gl.uniform1f(U.uTHi, sq ? Math.sqrt(S.man.transfer.hi) : S.man.transfer.hi);
+  gl.uniform1f(U.uCodes, S.man.transfer.codes);
+  const z0 = S.man.depths[0], span = Math.max(ZMAX - z0, 1e-9);
+  gl.uniform2f(U.uDepthClip, (W[0] - F[0]) / fSpan, (W[1] - F[0]) / fSpan);
+  gl.uniform2f(U.uZMap, (F[0] - z0) / span, fSpan / span);
+  gl.uniform4f(U.uXYClip, S.x0, S.x1, S.y0, S.y1);
+  // The land sheet lies at the surface, so it is drawn only when the box starts there.
+  gl.uniform1f(U.uShowLand, S.showLand && F[0] <= z0 + 1e-6 ? 1 : 0);
+  gl.uniform1f(U.uCoarseStep, S.coarseStep);
+  gl.uniform1f(U.uOrtho, S.ortho ? 1 : 0);
+  gl.uniform3fv(U.uLandColor, th.land);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  if (S.showBox) {
+    gl.useProgram(progLine);
+    gl.bindVertexArray(lineVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, boxEdges(), gl.DYNAMIC_DRAW);
+    gl.uniformMatrix4fv(UL.vp, false, vp);
+    gl.uniform4f(UL.col, th.line[0], th.line[1], th.line[2], th.line[3]);
+    gl.drawArrays(gl.LINES, 0, 24);
+  }
+  gl.bindVertexArray(null);
+  updateTicks(vp);
+}
+
+function loop(ts) {
+  const el = S.lastTs ? Math.min(0.1, (ts - S.lastTs) / 1000) : 0;
+  S.lastTs = ts;
+  if (S.sweep) {
+    const F = frameWindow();
+    const room = F[1] - F[0] - Math.min(S.slabT, F[1] - F[0]);
+    const pos = Math.min(Math.max(S.slabZ, F[0]), F[1]) - F[0];
+    S.slabZ = room > 0 ? F[0] + ((pos + el * room / SWEEP_SECONDS) % room) : F[0];
+    applySlab(); show('slabZ');
+  }
+  if (S.spin) {
+    S.azim = ((S.azim + el * SPIN_DEG_PER_S + 180) % 360 + 360) % 360 - 180;
+  }
+  if (S.spin || S.sweep) { S.moving = S.adaptive; S.dirty = true; }
+  const drew = S.dirty;
+  if (drew && S.lastFrame) {
+    const dt = ts - S.lastFrame;
+    if (dt > 0) S.fps = S.fps ? S.fps * 0.8 + (1000 / dt) * 0.2 : 1000 / dt;
+  }
+  if (drew) S.lastFrame = ts;
+  render(false);
+  const rate = (S.moving && S.fps) ? S.fps.toFixed(0) + ' fps' : 'Still';
+  document.getElementById('hud').textContent =
+    rate + ' \u00b7 ' + cv.width + ' \u00d7 ' + cv.height + ' \u00b7 ' +
+    ((S.moving && S.adaptive) ? S.stepsMoving : S.steps) + ' steps' +
+    (S.slab ? ' \u00b7 ' + fz(slabWindow()[0]) + ' to ' + fm(slabWindow()[1]) : '');
+  requestAnimationFrame(loop);
+}
+
+new ResizeObserver(() => { S.dirty = true; }).observe(cv);
+
+// Any numeric or boolean state key can be set from the query string, so a given
+// view is scriptable: volume_viewer.html?azim=-55&elev=22&od=9&ow=0&steps=384
+// and volume_viewer.html?light=1&slab=1&slabT=25&slabZ=50&ortho=1&elev=90&azim=-90
+// The panel is hidden with panel=0, which is what a host that carries its own
+// controls asks for.
+function applyQuery() {
+  const q = new URLSearchParams(location.search);
+  for (const [k, v] of q) {
+    if (!(k in S)) continue;
+    if (typeof S[k] === 'number') S[k] = parseFloat(v);
+    else if (typeof S[k] === 'boolean') S[k] = v !== '0' && v !== 'false';
+  }
+  if (q.has('cmap')) S.cmapRow = parseInt(q.get('cmap'), 10);
+  if (q.get('panel') === '0') document.body.classList.add('nopanel');
+}
+
+// ---------------------------------------------------------------- the bridge
+// A host that embeds this page drives it through messages instead of through
+// the panel, so there is one renderer and not two. Every key of the state is
+// reachable, the camera and the load are reported back, and a snapshot is
+// returned as a data URL.
+function hostPost(type, payload) {
+  if (window.parent && window.parent !== window)
+    window.parent.postMessage({ volumr: type, payload: payload }, '*');
+}
+
+function cameraState() {
+  return { azim: S.azim, elev: S.elev, dist: S.dist, panX: S.pan[0], panY: S.pan[1],
+           ortho: S.ortho, zex: S.zex };
+}
+
+function applyOptions(o) {
+  if (!o) return;
+  for (const k in o) {
+    if (k === 'panX') { S.pan[0] = o[k]; continue; }
+    if (k === 'panY') { S.pan[1] = o[k]; continue; }
+    if (k === 'panel') { document.body.classList.toggle('nopanel', !o[k]); continue; }
+    if (!(k in S)) continue;
+    S[k] = (typeof S[k] === 'boolean') ? !!o[k] : o[k];
+  }
+  syncInputs(); updateBox(); drawCbar(); S.dirty = true;
+  hostPost('camera', cameraState());
+}
+
+window.addEventListener('message', ev => {
+  const d = ev.data;
+  if (!d || typeof d !== 'object' || d.volumr === undefined) return;
+  if (d.volumr === 'set') applyOptions(d.options);
+  else if (d.volumr === 'snapshot') {
+    S.dirty = true; render(true);
+    hostPost('snapshot', { id: d.id, dataUrl: cv.toDataURL('image/png') });
+  } else if (d.volumr === 'camera') hostPost('camera', cameraState());
+});
+
+(async () => {
+  try {
+    updateBox();
+    await load();
+    applyQuery();
+    updateBox();
+    const sel = document.getElementById('cmap');
+    S.man.colormaps.forEach((n, i) => {
+      const o = document.createElement('option');
+      o.value = i; o.textContent = n[0].toUpperCase() + n.slice(1);
+      sel.appendChild(o);
+    });
+    sel.value = S.cmapRow;
+    const ci = await imageData('volume/' + S.man.colormap_file.file);
+    S.cmapData = new Uint8Array(ci.width * ci.height * 3);
+    for (let i = 0; i < ci.width * ci.height; i++) {
+      S.cmapData[i*3] = ci.data[i*4]; S.cmapData[i*3+1] = ci.data[i*4+1];
+      S.cmapData[i*3+2] = ci.data[i*4+2];
+    }
+    syncInputs(); drawCbar();
+    S.dirty = true;
+    requestAnimationFrame(loop);
+    hostPost('ready', { nx: S.nx, ny: S.ny, nz: S.nz, created: S.man.created,
+                        label: S.man.label, unit: S.man.unit,
+                        depths: [S.man.depths[0], S.man.depths[S.nz - 1]],
+                        dz: S.man.depths.length > 1
+                            ? S.man.depths[1] - S.man.depths[0] : 1,
+                        valueRange: S.man.value_range,
+                        colormaps: S.man.colormaps,
+                        display: S.man.display,
+                        camera: cameraState() });
+  } catch (err) {
+    statusEl.style.display = 'flex';
+    if (location.protocol === 'file:' && !EMBED) {
+      statusEl.innerHTML = 'This copy reads its data from the <code>volume</code> ' +
+        'directory, and a browser will not read those from a local file. Serve the ' +
+        'folder and open it over http, with <code>python3 -m http.server 8000</code> ' +
+        'and <code>http://localhost:8000/volume_viewer.html</code>, or build the ' +
+        'standalone copy with <code>python3 prepare_volume.py --standalone</code>, ' +
+        'which carries its data inside the page and opens directly.';
+    } else {
+      statusEl.textContent = 'Could not start: ' + err.message;
+    }
+    console.error(err);
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+citHeader("To cite volumr in publications, use:")
+
+bibentry(
+  bibtype  = "Manual",
+  title    = "{volumr}: Interactive Volume Rendering of Gridded Three-Dimensional Fields",
+  author   = c(person("Pablo", "Almaraz"),
+               person("Manuel", "Fernandez-Barba"),
+               person("DataLab ICMAN")),
+  year     = "2026",
+  note     = paste("R package version", meta$Version),
+  url      = "https://github.com/datalab-icman/volumr",
+  textVersion = paste(
+    "Almaraz, P., Fernandez-Barba, M., & DataLab ICMAN (2026).",
+    "volumr: interactive volume rendering of gridded three-dimensional fields.",
+    paste0("R package version ", meta$Version, "."),
+    "https://github.com/datalab-icman/volumr")
+)

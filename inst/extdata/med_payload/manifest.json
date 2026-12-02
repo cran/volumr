@@ -1,0 +1,206 @@
+{
+ "created": "2026-11-10T12:00:00+00:00",
+ "source": "Original_MHWs_ref_1993-2022",
+ "label": "MHW cumulative intensity",
+ "unit": "°C·days",
+ "depth_unit": "m",
+ "axes": {
+  "x": "Longitude",
+  "y": "Latitude",
+  "z": "Depth (m)"
+ },
+ "geographic": true,
+ "title": "Mediterranean marine heatwaves",
+ "subtitle": "Cumulative intensity, 0 to 250 m, 1987 to 2026.",
+ "nx": 1016,
+ "ny": 380,
+ "nz": 21,
+ "step": 1,
+ "lon0": -6.0,
+ "lon1": 36.29166793823242,
+ "lat0": 30.1875,
+ "lat1": 45.97916793823242,
+ "depths": [
+  0.0,
+  12.5,
+  25.0,
+  37.5,
+  50.0,
+  62.5,
+  75.0,
+  87.5,
+  100.0,
+  112.5,
+  125.0,
+  137.5,
+  150.0,
+  162.5,
+  175.0,
+  187.5,
+  200.0,
+  212.5,
+  225.0,
+  237.5,
+  250.0
+ ],
+ "transfer": {
+  "kind": "sqrt",
+  "lo": 4.208599509404936,
+  "hi": 580.6737853486611,
+  "codes": 254,
+  "nodata": 0,
+  "rms_error": 0.27050647366571096,
+  "max_error": 1.9169481199849088
+ },
+ "value_range": [
+  4.208599509404936,
+  580.6737853486611
+ ],
+ "display": {
+  "vmin": 15,
+  "vmax": 60,
+  "cmap": "matter",
+  "gamma": 1.0,
+  "od": 12.0,
+  "ow": 0.0
+ },
+ "colormaps": [
+  "matter",
+  "thermal",
+  "haline",
+  "deep",
+  "dense"
+ ],
+ "slices": [
+  {
+   "file": "slice_00.png",
+   "depth": 0.0,
+   "sha256": "27cc9ba99e071142029757df371a7391b2e260782adef6f04680a85f3324188a"
+  },
+  {
+   "file": "slice_01.png",
+   "depth": 12.5,
+   "sha256": "165d6eac9cec617d7a633be851a1fc81bbe7c511a3969e1cb582dcee0a8800fd"
+  },
+  {
+   "file": "slice_02.png",
+   "depth": 25.0,
+   "sha256": "700c4a6151a716f76a59d3c68f19bb1c17863fef82239285214f892a5af3159c"
+  },
+  {
+   "file": "slice_03.png",
+   "depth": 37.5,
+   "sha256": "3545b8aba833e565a1d9cc9e87ac5e19a1b2e6c1ebac705d376674ee26a8da70"
+  },
+  {
+   "file": "slice_04.png",
+   "depth": 50.0,
+   "sha256": "814dd9c0ad2fa8812fef9d2ab1438d784f9d5bb760449c8a049b451d221188e7"
+  },
+  {
+   "file": "slice_05.png",
+   "depth": 62.5,
+   "sha256": "9ad078976bbb04866cb25d5ab70d49231b9bfeeaca3349f8d105e1a00c5056da"
+  },
+  {
+   "file": "slice_06.png",
+   "depth": 75.0,
+   "sha256": "0501855dfa775ed3547fd36a34c75c034a05ab285dcb736cc5e57e24cd6560cd"
+  },
+  {
+   "file": "slice_07.png",
+   "depth": 87.5,
+   "sha256": "ac7781808ae0e1c7ed117383a86424ec15311edadd775e2cdacb9be0fcf7d94b"
+  },
+  {
+   "file": "slice_08.png",
+   "depth": 100.0,
+   "sha256": "5bdabdd9fbf74dea6282d05e4aee3cf992377ae6e54fa13543ae018655ac48f5"
+  },
+  {
+   "file": "slice_09.png",
+   "depth": 112.5,
+   "sha256": "fb7db7feb86af7b38d6141f95fe60fbc01948e71969c8816f07a99bade76e9af"
+  },
+  {
+   "file": "slice_10.png",
+   "depth": 125.0,
+   "sha256": "f92d6767116a06405607d94e3d8e981531f7add83167aa06b47ab6e42bddbde9"
+  },
+  {
+   "file": "slice_11.png",
+   "depth": 137.5,
+   "sha256": "0ebee0829238b9b8d2d0a0b90371ee3037e6bb89a1beebbc6fe9c8357c9f2487"
+  },
+  {
+   "file": "slice_12.png",
+   "depth": 150.0,
+   "sha256": "41355d1466a9058bcff393d0926e49646f4f6b58bbebd8393b5b9fd44b69b164"
+  },
+  {
+   "file": "slice_13.png",
+   "depth": 162.5,
+   "sha256": "8d79f9ecf9751c82a8058c6f64cbb42a7f9e787334734499b96f4453d6417d98"
+  },
+  {
+   "file": "slice_14.png",
+   "depth": 175.0,
+   "sha256": "893a9093ab45f79dd0e5eaa393455bf61b61ff0ec995843818b5633ed376a05b"
+  },
+  {
+   "file": "slice_15.png",
+   "depth": 187.5,
+   "sha256": "db20188f8f8b475b0bf20541b02304085d923bc1faae1b5f014fe74eb446b023"
+  },
+  {
+   "file": "slice_16.png",
+   "depth": 200.0,
+   "sha256": "abdffdfb8dfd57fc12aa1c771b6ad04f5d046816d22f23542027bd81451c8c94"
+  },
+  {
+   "file": "slice_17.png",
+   "depth": 212.5,
+   "sha256": "906be4982a0e0832788a54566effbfb55911706c1e25e153e5ff0f04f3cc58a7"
+  },
+  {
+   "file": "slice_18.png",
+   "depth": 225.0,
+   "sha256": "2d2487d7babe87c350b0a2f2d19d4f89c70e5850a333adf51ed92d414c10ddec"
+  },
+  {
+   "file": "slice_19.png",
+   "depth": 237.5,
+   "sha256": "60afffe38a4ded8a80ac7c27f1192ad1c4c2ade048f839d7958bc7c96e77d7b5"
+  },
+  {
+   "file": "slice_20.png",
+   "depth": 250.0,
+   "sha256": "ad73ad92667c3d332cc6f869680adfe26a2f3bac714c245d20bc3830186a6dfa"
+  }
+ ],
+ "land": {
+  "file": "land.png",
+  "sha256": "08032e093d2505900cc5768bea7fc1e980227a793b61a2db3f3eaaa09cc5bcd4"
+ },
+ "colormap_file": {
+  "file": "colormaps.png",
+  "sha256": "402af75078daa65e19b7af0356824b44205001c3f86da9e5f523b361a409b889"
+ },
+ "source_sha256": {
+  "0m": "7dd6ea259cb2800c99eb7238dba8422741f401b93e714c644101409c00b1a6b2",
+  "12_5m": "dad55d682666190054b755b6f4a3e9e9a37250b41c7f3177d97ed7d90c765174",
+  "25m": "28b44d336834f2b50b6e73988cc089c1d9c31a420e8cfe107217d0acb1a784d0",
+  "37_5m": "65d902794c1fcd3b4c7c69f053bffef528040c47f81c6bf218b06eed237fedde",
+  "50m": "08ed60d4980d4dbe92846bbc37962a0906bd547627217f9190d23cbb7e872f7c",
+  "62_5m": "90e60bb6a974e9823fd3887d3c67c7df202d2a8efbed2a0f884ebb080952f945",
+  "75m": "eabe55c7837d41fed4ec883173e6e444f7547f009aa596baca8d3391b84ef374",
+  "87_5m": "2d1af56e08d85fe2ee1d1e92591681beca7899da189bfd7858b3ca2de577ecdb",
+  "100m": "feb487b5550cbf6111ebf1d4a018e0bb5249cf94017b39180007e2f62b1637bd",
+  "125m": "7e62f04e47089268e8b28ead143bdb744a1da0f17b2330d4ceb78deecb367569",
+  "150m": "fdc438ed80981f1036128d44db3ef00f40327b3a79eb11aa458b0c2ba2cf2ae1",
+  "175m": "cfd355f057b9734cc225e603ec2535ec1e99e8e3bb523764d83cfa8df427769a",
+  "200m": "3a98e4b750a292a0fc348bcc76250d16bb5f2b5f0803e1061af0c3d72ac9a144",
+  "225m": "bb2f17a512495b8e2a7492782c2e98f3bedcc7f4a18e651f1d00b554cf026177",
+  "250m": "9ac816b6297a705454b8985da4c5bf19390115d14161e1ff240b722225305136"
+ }
+}
